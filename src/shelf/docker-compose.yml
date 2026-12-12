@@ -1,0 +1,130 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Shelf Library 0.127.0 is a home
+    # library catalog for books, music,
+    # films and board games, with
+    # barcode scanning, lending and
+    # series management. Packaged
+    # unmodified from the upstream
+    # author's Docker Hub image
+    # dangahagan/shelf:0.127.0,
+    # version-pinned for amd64 and
+    # arm64 (verified from the Docker
+    # Hub API), not latest. Licence:
+    # AGPL-3.0 (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt); Shelf is a
+    # project of Dan Gahagan and
+    # contributors.
+    image: dangahagan/shelf:0.127.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data folder is
+    # /data in the container. It holds
+    # shelf.db (the SQLite catalog),
+    # covers/ (cached cover images),
+    # certs/ (the self-signed TLS
+    # certificate), and encryption.key
+    # and signing.key (both generated on
+    # first start, mode 600). Privacy:
+    # deleting the app data folder
+    # deletes the catalog, covers, keys
+    # and certificate together. Keep
+    # copies of this folder private: it
+    # carries the keys next to the data
+    # they protect.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Web UI: https://<NAS>:18638/
+    # (18888 inside the container). No
+    # other port is published. Shelf
+    # serves HTTPS by design with a
+    # self-signed certificate it
+    # generates on first start into
+    # certs/ (verified live), because
+    # the camera barcode scanner needs
+    # a secure browser context. Your
+    # browser will warn that the
+    # certificate is not trusted on
+    # first visit; on your own LAN you
+    # can proceed past the warning, or
+    # install certs/cert.pem from the
+    # app data folder as a trusted
+    # certificate on your devices.
+    # Plain HTTP is not served.
+    # Authentication, verified live:
+    # there is no fixed or default
+    # account. On first start the setup
+    # wizard asks you to create the
+    # server admin account and your
+    # first library, so open the app
+    # and finish setup immediately
+    # after installing, before anyone
+    # else on the network can claim it.
+    # After setup the wizard closes and
+    # login is required. Do not publish
+    # port 18638 directly to the
+    # internet.
+    ports:
+      - "18638:18888"
+    # No secret is written in this
+    # file; the encryption and signing
+    # keys are generated per
+    # installation into the app data
+    # folder as described above.
+    # Third-party API disclosure: no
+    # external connection is made by
+    # default at startup. When you scan
+    # or search, Shelf looks up
+    # metadata and cover art from
+    # public catalogs (Open Library,
+    # Google Books, Hardcover, national
+    # bibliographies, MusicBrainz,
+    # TMDb, IGDB, BoardGameGeek and
+    # similar), sending the barcode,
+    # ISBN or title you entered. Photo
+    # Intake AI vision and paid
+    # integrations (such as ISBNdb)
+    # stay off until you configure a
+    # provider and API key yourself in
+    # Settings; only then are photos
+    # or queries sent to that provider.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE and
+    # only for startup: the upstream
+    # entrypoint must start as root to
+    # give /data to the shelf user
+    # (uid 1000) and generate the TLS
+    # certificate, then it drops
+    # privileges with gosu and the app
+    # itself runs as uid 1000, not
+    # root (entrypoint verified). No
+    # privileged mode, no extra
+    # capabilities and no docker socket
+    # are needed.
+    user: "0:0"
+    # Healthcheck: the image has no
+    # curl or wget, so probe the app's
+    # own /health route with python3
+    # over HTTPS. Certificate
+    # verification is skipped because
+    # the certificate is self-signed
+    # and generated per installation;
+    # the probe only talks to
+    # 127.0.0.1 inside the container
+    # (verified live: HTTP 200
+    # {"status":"ok"}).
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; exec python3 -c \"import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:18888/health', context=ssl._create_unverified_context(), timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18638
+    protocol: https
