@@ -93,19 +93,46 @@ services:
     # or queries sent to that provider.
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE and
-    # only for startup: the upstream
-    # entrypoint must start as root to
-    # give /data to the shelf user
-    # (uid 1000) and generate the TLS
-    # certificate, then it drops
-    # privileges with gosu and the app
-    # itself runs as uid 1000, not
-    # root (entrypoint verified). No
-    # privileged mode, no extra
-    # capabilities and no docker socket
-    # are needed.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the upstream entrypoint
+    # skips the chown when /data
+    # is already owned by the
+    # shelf user (uid 1000, which
+    # the installer gives it) and
+    # generates the TLS
+    # certificate, but its final
+    # step 'gosu shelf uvicorn'
+    # needs root (gosu calls
+    # setgroups unconditionally),
+    # so the wrapper below runs
+    # a copy of the entrypoint
+    # with 'gosu shelf' stripped
+    # and uvicorn starts directly
+    # as uid 1000, never as root.
+    # No privileged mode, no
+    # extra capabilities and no
+    # docker socket are needed.
+    user: "1000:1000"
+    # Wrapper: run the upstream
+    # entrypoint with its final
+    # 'gosu shelf' dropped (see
+    # the note above). The copy
+    # is regenerated on every
+    # start from the image's
+    # entrypoint, so an upstream
+    # update is picked up. It
+    # lives in the app data
+    # folder, which uid 1000
+    # owns; no other file is
+    # added to the image.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        sed 's/exec gosu shelf /exec /' /app/entrypoint.sh > /data/.entrypoint-noroot.sh
+        chmod +x /data/.entrypoint-noroot.sh
+        exec /data/.entrypoint-noroot.sh
     # Healthcheck: the image has no
     # curl or wget, so probe the app's
     # own /health route with python3
